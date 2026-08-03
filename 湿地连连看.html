@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>湿地连连看 - 记忆配对小游戏</title>
+<style>
+    :root {
+        --bg-color: #e8f5e9;
+        --card-back: #81c784;
+        --text-color: #2e7d32;
+    }
+    body {
+        font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        background-color: var(--bg-color);
+        margin: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        padding: 20px;
+        min-height: 100vh;
+        box-sizing: border-box;
+    }
+    h1 {
+        color: var(--text-color);
+        text-align: center;
+        margin-bottom: 5px;
+    }
+    p.subtitle {
+        color: #4caf50;
+        margin-bottom: 20px;
+        font-size: 14px;
+        text-align: center;
+    }
+    
+    /* 游戏网格布局 */
+    .game-board {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 12px;
+        width: 100%;
+        max-width: 480px;
+        perspective: 1000px;
+    }
+
+    /* 卡牌样式 */
+    .card {
+        position: relative;
+        width: 100%;
+        aspect-ratio: 1 / 1;
+        cursor: pointer;
+        transform-style: preserve-3d;
+        transition: transform 0.5s cubic-bezier(0.4, 0.2, 0.2, 1);
+        border-radius: 12px;
+        box-shadow: 0 4px 8px rgba(0,0,0,0.1);
+    }
+    .card.flip {
+        transform: rotateY(180deg);
+    }
+    .card.matched {
+        box-shadow: 0 0 12px #66bb6a;
+        cursor: default;
+    }
+    .card.matched .card-front {
+        border-color: #66bb6a;
+    }
+
+    /* 卡牌正反面基础 */
+    .card-face {
+        position: absolute;
+        width: 100%;
+        height: 100%;
+        backface-visibility: hidden;
+        border-radius: 12px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        overflow: hidden;
+    }
+
+    /* 卡牌背面（默认显示） */
+    .card-back {
+        background: linear-gradient(135deg, #a5d6a7, #81c784);
+        border: 2px solid #66bb6a;
+    }
+    .card-back::after {
+        content: '🌿';
+        font-size: 2.5rem;
+    }
+
+    /* 卡牌正面（翻开后显示） */
+    .card-front {
+        background-color: white;
+        transform: rotateY(180deg);
+        border: 2px solid #a5d6a7;
+        display: flex;
+        flex-direction: column;
+        transition: all 0.3s ease;
+        box-sizing: border-box;
+    }
+    
+    /* 图片卡牌样式 */
+    .card-img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+    }
+
+    /* 文字卡牌样式 */
+    .card-front span.text-name {
+        font-size: 1.5rem;
+        color: #2e7d32;
+        font-weight: bold;
+    }
+
+    /* 胜利提示弹窗 */
+    #win-modal {
+        display: none;
+        position: fixed;
+        top: 0; left: 0; width: 100%; height: 100%;
+        background: rgba(255,255,255,0.8);
+        z-index: 10;
+        justify-content: center;
+        align-items: center;
+    }
+    .modal-content {
+        background: white;
+        padding: 30px;
+        border-radius: 16px;
+        text-align: center;
+        box-shadow: 0 10px 25px rgba(0,0,0,0.15);
+        border: 2px solid #a5d6a7;
+        max-width: 80%;
+    }
+    .modal-content h2 {
+        color: #f57c00;
+        margin-top: 0;
+        font-size: 24px;
+    }
+    .stamp {
+        font-size: 50px;
+        margin: 10px 0;
+        display: inline-block;
+        animation: pop 0.5s ease-out;
+    }
+    @keyframes pop {
+        0% { transform: scale(0); }
+        80% { transform: scale(1.2); }
+        100% { transform: scale(1); }
+    }
+    button {
+        background-color: #4caf50;
+        color: white;
+        border: none;
+        padding: 12px 24px;
+        border-radius: 20px;
+        font-size: 16px;
+        cursor: pointer;
+        margin-top: 15px;
+        transition: background-color 0.2s;
+    }
+    button:hover { background-color: #388e3c; }
+
+    /* 移动端微调 */
+    @media (max-width: 400px) {
+        .game-board { gap: 8px; }
+        .card-back::after { font-size: 1.8rem; }
+        .card-front span.text-name { font-size: 1.2rem; }
+    }
+</style>
+</head>
+<body>
+
+    <h1>🌿 湿地连连看 🌿</h1>
+    <p class="subtitle">翻开卡牌，将湿地生物的<b>名字</b>和<b>图片</b>配对吧！</p>
+
+    <div class="game-board" id="game-board">
+        <!-- 卡牌将由 JS 动态生成 -->
+    </div>
+
+    <div id="win-modal">
+        <div class="modal-content">
+            <h2>太棒啦！通关成功！</h2>
+            <p>你已成功将所有湿地生物与名字配对！</p>
+            <div class="stamp">🏅</div>
+            <p style="color: #666; font-size: 14px;">恭喜获得：湿地博物学家印章</p>
+            <button onclick="startGame()">再玩一次</button>
+        </div>
+    </div>
+
+<script>
+    const items = [
+        { name: '白鹭', img: 'https://s41.ax1x.com/2026/08/03/pm5sies.jpg' },
+        { name: '黄鳝', img: 'https://s41.ax1x.com/2026/08/03/pm5sEF0.jpg' },
+        { name: '鲫鱼', img: 'https://s41.ax1x.com/2026/08/03/pm5skoq.jpg' },
+        { name: '芦苇', img: 'https://s41.ax1x.com/2026/08/03/pm5sFwn.jpg' },
+        { name: '蜻蜓', img: 'https://s41.ax1x.com/2026/08/03/pm5sVYV.jpg' },
+        { name: '青蛙', img: 'https://s41.ax1x.com/2026/08/03/pm5sZWT.jpg' },
+        { name: '香蒲', img: 'https://s41.ax1x.com/2026/08/03/pm5snlF.jpg' },
+        { name: '鸳鸯', img: 'https://s41.ax1x.com/2026/08/03/pm5smSU.jpg' }
+    ];
+
+    let hasFlippedCard = false;
+    let lockBoard = false;
+    let firstCard, secondCard;
+    let matchedPairs = 0;
+
+    const gameBoard = document.getElementById('game-board');
+    const winModal = document.getElementById('win-modal');
+
+    function startGame() {
+        matchedPairs = 0;
+        winModal.style.display = 'none';
+        gameBoard.innerHTML = '';
+        
+        let gameCards = [];
+        items.forEach(item => {
+            gameCards.push({ name: item.name, type: 'image', content: item.img });
+            gameCards.push({ name: item.name, type: 'text', content: item.name });
+        });
+        
+        gameCards.sort(() => 0.5 - Math.random());
+
+        gameCards.forEach((item) => {
+            const cardElement = document.createElement('div');
+            cardElement.classList.add('card');
+            cardElement.dataset.name = item.name;
+
+            let frontContent = '';
+            if (item.type === 'image') {
+                frontContent = `<img src="${item.content}" alt="${item.name}" class="card-img">`;
+            } else {
+                frontContent = `<span class="text-name">${item.content}</span>`;
+            }
+
+            cardElement.innerHTML = `
+                <div class="card-face card-front">
+                    ${frontContent}
+                </div>
+                <div class="card-face card-back"></div>
+            `;
+
+            cardElement.addEventListener('click', flipCard);
+            gameBoard.appendChild(cardElement);
+        });
+    }
+
+    function flipCard() {
+        if (lockBoard) return;
+        if (this === firstCard) return;
+
+        this.classList.add('flip');
+
+        if (!hasFlippedCard) {
+            hasFlippedCard = true;
+            firstCard = this;
+            return;
+        }
+
+        secondCard = this;
+        checkForMatch();
+    }
+
+    function checkForMatch() {
+        let isMatch = firstCard.dataset.name === secondCard.dataset.name;
+        isMatch ? disableCards() : unflipCards();
+    }
+
+    function disableCards() {
+        firstCard.removeEventListener('click', flipCard);
+        secondCard.removeEventListener('click', flipCard);
+        firstCard.classList.add('matched');
+        secondCard.classList.add('matched');
+        
+        matchedPairs++;
+        if (matchedPairs === items.length) {
+            setTimeout(() => {
+                winModal.style.display = 'flex';
+            }, 500);
+        }
+        resetBoard();
+    }
+
+    function unflipCards() {
+        lockBoard = true;
+        setTimeout(() => {
+            firstCard.classList.remove('flip');
+            secondCard.classList.remove('flip');
+            resetBoard();
+        }, 1000);
+    }
+
+    function resetBoard() {
+        [hasFlippedCard, lockBoard] = [false, false];
+        [firstCard, secondCard] = [null, null];
+    }
+
+    window.onload = startGame;
+</script>
+</body>
+</html>
